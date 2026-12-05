@@ -12,12 +12,14 @@ from bhoonidhi_downloader.exceptions import (
     BhoonidhiNotFoundError,
     BhoonidhiValidationError,
 )
+from bhoonidhi_downloader.logger import configure_logging
 from bhoonidhi_downloader.schemas import Selection
 from bhoonidhi_downloader.sdk.availability import Availability, scene_availability
 from bhoonidhi_downloader.sdk.client import BhoonidhiClient
 from bhoonidhi_downloader.sdk.preview import DownloadPreview, preview_download
 
 __all__ = [
+    "configure_logging",
     "BhoonidhiClient",
     "BhoonidhiError",
     "BhoonidhiAuthError",

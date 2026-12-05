@@ -131,6 +131,7 @@ def run_query_create(
     description: str | None = None,
     save: bool = True,
     slug: str | None = None,
+    on_progress: Callable[[str], None] | None = None,
 ) -> QuerySchema | None:
     """Run a search and return the result as a query.
 
@@ -174,7 +175,7 @@ def run_query_create(
         end_date=end_date,
     )
     manifest = ArchiveManager().build_manifest()
-    scenes = SearchManager(config, manifest).search()
+    scenes = SearchManager(config, manifest).search(on_progress=on_progress)
 
     if not scenes:
         return None
@@ -271,7 +272,9 @@ def run_query_rm(slug: str) -> None:
         raise BhoonidhiNotFoundError(slug)
 
 
-def run_query_refresh(slug: str) -> tuple[QuerySchema, int | None]:
+def run_query_refresh(
+    slug: str, on_progress: Callable[[str], None] | None = None
+) -> tuple[QuerySchema, int | None]:
     """Re-query the portal for scenes newer than the query's stored end_date.
 
     AOI, satellite, and sensor stay fixed. Only the date window advances —
@@ -303,7 +306,7 @@ def run_query_refresh(slug: str) -> tuple[QuerySchema, int | None]:
         end_date=refresh_end,
     )
     manifest = ArchiveManager().build_manifest()
-    new_scenes = SearchManager(config, manifest).search()
+    new_scenes = SearchManager(config, manifest).search(on_progress=on_progress)
 
     seen_ids = {s.get("ID") for s in query.scenes if s.get("ID")}
     added: list[dict[str, Any]] = [

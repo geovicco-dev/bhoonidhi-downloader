@@ -164,6 +164,16 @@ query = client.query.create(
 )
 ```
 
+Importing the package does not print a spinner or configure logging. Opt in when you want records:
+
+```python
+from bhoonidhi_downloader.sdk import configure_logging
+
+configure_logging(mode="json")  # or "plain" or "rich"
+```
+
+The CLI does this itself. `BHOONIDHI_LOG_FORMAT` and `BHOONIDHI_LOG_LEVEL` choose its output. A dropped satellite or sensor is reported at the default level, and if nothing is left to search the error names that selection.
+
 See the [Python SDK guide](https://geovicco-dev.github.io/bhoonidhi-downloader/sdk/)
 for the full walkthrough, the
 [API Reference](https://geovicco-dev.github.io/bhoonidhi-downloader/api/)

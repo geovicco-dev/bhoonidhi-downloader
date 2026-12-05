@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Any
 
 from bhoonidhi_downloader.schemas import SearchSchema
@@ -14,7 +15,8 @@ class SearchManager:
         # Get Payload
         self.payload = create_payload(self.cfg, self.manifest)
 
-    def search(self):
+    def search(self, on_progress: Callable[[str], None] | None = None):
+        """Run the search. ``on_progress`` receives status text; nothing is printed."""
 
         # Define Request Headers
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
@@ -29,6 +31,7 @@ class SearchManager:
             url=url,
             max_pages=None,
             verbose=False,
+            on_progress=on_progress,
         )
 
         return self.results

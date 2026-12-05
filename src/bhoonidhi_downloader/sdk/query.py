@@ -45,6 +45,7 @@ class QueryNamespace:
         save: bool = True,
         slug: str | None = None,
         product: str | None = None,
+        on_progress: Callable[[str], None] | None = None,
     ) -> QuerySchema | None:
         """Search an AOI + date range, returning the matching scenes.
 
@@ -69,6 +70,9 @@ class QueryNamespace:
         it is known before the search runs. Lower-case letters, digits and
         single hyphens only; a saved query with the same slug is replaced.
 
+        ``on_progress`` is called with a short status string as each page
+        arrives (``"Fetched 12 scenes…"``). Nothing is printed otherwise.
+
         Returns the query, or None if nothing matched. Mirrors
         ``bhd query create``.
         """
@@ -88,6 +92,7 @@ class QueryNamespace:
             description=description,
             save=save,
             slug=slug,
+            on_progress=on_progress,
         )
 
     @staticmethod
@@ -145,13 +150,17 @@ class QueryNamespace:
         """
         _query.run_query_rm(slug)
 
-    def refresh(self, slug: str) -> tuple[QuerySchema, int | None]:
+    def refresh(
+        self, slug: str, on_progress: Callable[[str], None] | None = None
+    ) -> tuple[QuerySchema, int | None]:
         """Re-query for newer scenes. Mirrors ``bhd query refresh``.
+
+        ``on_progress`` receives the same status strings as ``create``.
 
         Returns ``(query, added_count)``; ``added_count`` is None if the
         query was already up to date.
         """
-        return _query.run_query_refresh(slug)
+        return _query.run_query_refresh(slug, on_progress=on_progress)
 
     def download(
         self,

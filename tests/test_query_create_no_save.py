@@ -33,7 +33,7 @@ def mock_search(monkeypatch):
         def __init__(self, *args, **kwargs):
             pass
 
-        def search(self):
+        def search(self, on_progress=None):
             # Return a copy so the command's in-place sort can't mutate ours.
             return [dict(s) for s in _SCENES]
 

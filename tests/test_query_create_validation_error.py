@@ -34,8 +34,10 @@ def test_all_invalid_selections_raise_bhoonidhi_validation_error_not_pydantic():
             selections=[Selection(satellite="Sentinel")],
         )
     # The message should read like plain English, not a pydantic dump.
-    assert "No valid selections" in str(exc_info.value)
-    assert "pydantic" not in str(exc_info.value).lower()
+    message = str(exc_info.value)
+    assert "No valid selections" in message
+    assert "Sentinel" in message
+    assert "pydantic" not in message.lower()
 
 
 def test_invalid_sensor_for_valid_satellite_raises_when_only_selection():
@@ -50,4 +52,6 @@ def test_invalid_sensor_for_valid_satellite_raises_when_only_selection():
             end_date=end,
             selections=[Selection(satellite="Sentinel-2A", sensor="not-a-real-sensor")],
         )
-    assert "No valid selections" in str(exc_info.value)
+    message = str(exc_info.value)
+    assert "No valid selections" in message
+    assert "unknown sensor" in message

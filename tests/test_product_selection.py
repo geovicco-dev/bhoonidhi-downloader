@@ -4,6 +4,7 @@ Pure functions against a fixed product list; the portal is never called.
 """
 
 import io
+import logging
 import os
 import time
 from datetime import datetime
@@ -45,11 +46,26 @@ def out(monkeypatch) -> io.StringIO:
     buf = io.StringIO()
 
     def console() -> Console:
-        return Console(file=buf, width=400, color_system=None, highlight=False)
+        # Height has to be set too: Rich ignores an explicit width on a
+        # dumb terminal unless both dimensions are fixed.
+        return Console(
+            file=buf,
+            width=400,
+            height=25,
+            color_system=None,
+            highlight=False,
+        )
 
-    monkeypatch.setattr(utils, "get_console", console)
     monkeypatch.setattr(archive_client, "get_console", console)
-    return buf
+    log = logging.getLogger("bhoonidhi")
+    handler = logging.StreamHandler(buf)
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    previous = log.level
+    log.setLevel(logging.INFO)
+    log.addHandler(handler)
+    yield buf
+    log.removeHandler(handler)
+    log.setLevel(previous)
 
 
 def _resolve(selection: Selection, manifest=MANIFEST, refresh=None) -> list[str]:

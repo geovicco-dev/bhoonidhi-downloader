@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+### Added
+
+- **Library logging no longer takes over the process.** `get_logger()` returns a namespaced logger and attaches nothing. `configure_logging(mode="rich"|"plain"|"json")` (also `from bhoonidhi_downloader.sdk import configure_logging`) is what turns output on, and it only touches the `bhoonidhi` logger. The CLI calls it at startup. `BHOONIDHI_LOG_FORMAT` and `BHOONIDHI_LOG_LEVEL` select the CLI's format and level. A search reports page counts through `on_progress` instead of drawing a spinner from inside the library.
+
+### Fixed
+
+- **A skipped satellite, sensor, or retired product is visible at the CLI's default log level again**, including `skipped … data ends YYYY-MM-DD`. The same reason is named in `No valid selections to search` when every selection is dropped, so a script that never configured logging still sees why.
+- **Debug logs no longer collide with the search spinner.** With `BHOONIDHI_LOG_FORMAT=json` or `plain` and `BHOONIDHI_LOG_LEVEL=DEBUG`, each record is written on its own line and the spinner redraws underneath.
+
 ## [0.6.0]
 
 ### Added
