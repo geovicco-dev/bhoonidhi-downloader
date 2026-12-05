@@ -89,6 +89,7 @@ Every command supports `--help` for its full option list. This is the short vers
 | `bhd auth whoami`  | Print the current username.                                                                                                                          |
 | `bhd auth refresh` | Get a fresh token without logging out and back in — only works if your session's still recent; once it's properly stale you'll need to log in again. |
 | `bhd auth logout`  | Clear the saved session.                                                                                                                             |
+| `bhd auth portal`  | Open Browse & Order in a browser window that is already signed in, skipping the login form and the survey. Uses the saved session and a separate browser profile. |
 
 ### `archive` — browse what's available
 

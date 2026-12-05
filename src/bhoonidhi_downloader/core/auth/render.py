@@ -85,6 +85,23 @@ def render_status_no_session(console: Console) -> None:
     console.print(panel)
 
 
+def render_portal_opened(console: Console, username: str | None) -> None:
+    """Display that Browse & Order opened signed in."""
+    who = username or "the saved account"
+    console.print(f"[green]✓[/] Opened Browse & Order as {who}.")
+
+
+def render_portal_error(console: Console, error: str) -> None:
+    """Display a failure to open the signed-in portal."""
+    panel = Panel(
+        f"[red]{error}[/]",
+        title="[bold red]✗ Couldn't open the portal[/]",
+        border_style="red",
+        padding=(1, 2),
+    )
+    console.print(panel)
+
+
 def render_refresh_success(console: Console) -> None:
     """Display session refresh success message."""
     console.print("[green]✓[/] Session refreshed — new token saved.")

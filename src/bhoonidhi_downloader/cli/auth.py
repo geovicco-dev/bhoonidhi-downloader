@@ -8,6 +8,7 @@ from rich.status import Status
 from bhoonidhi_downloader.core.auth.command import (
     run_login,
     run_logout,
+    run_portal,
     run_refresh,
     run_status,
     run_whoami,
@@ -17,6 +18,8 @@ from bhoonidhi_downloader.core.auth.render import (
     render_login_success,
     render_logout_no_session,
     render_logout_success,
+    render_portal_error,
+    render_portal_opened,
     render_refresh_error,
     render_refresh_success,
     render_status,
@@ -166,3 +169,24 @@ def refresh() -> None:
         render_status_no_session(console)
         raise typer.Exit(code=1)
     render_refresh_success(console)
+
+
+@auth_app.command()
+def portal() -> None:
+    """Open Browse & Order already signed in.
+
+    Uses the session from 'bhd auth login' and opens the portal home page
+    in a separate Chrome, Edge, or Chromium window. The login form and the
+    survey that normally follow a website login are skipped. Your everyday
+    browser profile is left alone.
+
+    Example:
+      bhd auth login
+      bhd auth portal
+    """
+    try:
+        session = run_portal()
+    except BhoonidhiError as e:
+        render_portal_error(console, str(e))
+        raise typer.Exit(code=1) from e
+    render_portal_opened(console, session.username)
