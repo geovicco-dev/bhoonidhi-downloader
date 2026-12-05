@@ -9,6 +9,7 @@ from bhoonidhi_downloader.cli.archive import archive_app
 from bhoonidhi_downloader.cli.auth import auth_app
 from bhoonidhi_downloader.cli.cart import cart_app
 from bhoonidhi_downloader.cli.query import query_app
+from bhoonidhi_downloader.logger import configure_logging
 
 
 def _get_version() -> str:
@@ -19,6 +20,11 @@ def _get_version() -> str:
 
 
 def _main_callback(ctx: typer.Context) -> None:
+    try:
+        configure_logging()
+    except ValueError as e:
+        typer.echo(f"Error: {e}", err=True)
+        raise typer.Exit(code=2) from e
     if ctx.invoked_subcommand is None:
         typer.echo(ctx.get_help())
 

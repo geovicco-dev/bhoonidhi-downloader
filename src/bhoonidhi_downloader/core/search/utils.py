@@ -8,14 +8,14 @@ from typing import Any
 from urllib.parse import quote
 
 import requests
-from rich.live import Live
-from rich.spinner import Spinner
 
 from bhoonidhi_downloader.core.archive.client import ArchiveManager
 from bhoonidhi_downloader.exceptions import BhoonidhiAPIError, BhoonidhiValidationError
-from bhoonidhi_downloader.logger import get_console
+from bhoonidhi_downloader.logger import get_logger
 from bhoonidhi_downloader.schemas.selection import OTHERS
 from bhoonidhi_downloader.schemas.selection import product_token as _product_token
+
+logger = get_logger("search")
 
 
 def _parse_manifest_date(s: str | None) -> datetime | None:
@@ -107,16 +107,22 @@ def resolve_selections(
     satellite, sensor and product: the portal keeps serving products it
     has stopped listing.
 
+    A skipped selection is logged at warning level (the CLI shows that at
+    its default level). When every selection is skipped, the exception
+    names each one and why, so a caller that never configured logging
+    still sees the reason.
+
     Raises:
         BhoonidhiValidationError: if every selection is skipped, so there
             is nothing to search.
     """
-    console = get_console()
     disp_names: list[str] = []
     seen: set[str] = set()
+    skipped: list[tuple[str, str]] = []
 
     def skip(label: str, reason: str) -> None:
-        console.print(f"[yellow]![/] skipped [bold]{label}[/] — {reason}")
+        skipped.append((label, reason))
+        logger.warning("! skipped %s — %s", label, reason)
 
     def add(disp: str) -> None:
         if disp not in seen:
@@ -160,9 +166,12 @@ def resolve_selections(
                 )
                 note = f" (listed: {', '.join(listed)})" if listed else ""
                 product = sel.product or OTHERS
-                console.print(
-                    f"[yellow]![/] {sel.satellite} {sel.sensor} {product} "
-                    f"is not in the portal's product list{note}."
+                logger.warning(
+                    "! %s %s %s is not in the portal's product list%s.",
+                    sel.satellite,
+                    sel.sensor,
+                    product,
+                    note,
                 )
                 parts = [sel.satellite, sel.sensor]
                 if product.lower() != OTHERS.lower():
@@ -190,12 +199,13 @@ def resolve_selections(
             add(str(col["dispName"]))
 
     if not disp_names:
-        # The skip() calls above already printed each reason in yellow;
-        # repeating the joined list of them in the exception would show
-        # the user (and their scrollback) the same error text twice.
-        raise BhoonidhiValidationError(
-            "No valid selections to search — see the warnings above for why."
-        )
+        # Name every dropped selection in the exception. A library caller
+        # may not have attached a log handler, so "see the warnings above"
+        # would point at text it was never shown.
+        if skipped:
+            details = "\n".join(f"- {label}: {reason}" for label, reason in skipped)
+            raise BhoonidhiValidationError(f"No valid selections to search:\n{details}")
+        raise BhoonidhiValidationError("No valid selections to search.")
 
     return disp_names
 
@@ -267,6 +277,7 @@ def recursive_search(
     max_pages: int | None = None,
     max_results: int | None = None,
     session: requests.Session | None = None,
+    on_progress: Callable[[str], None] | None = None,
 ) -> list:
     """Fetch every page of a Bhoonidhi search using the ``srt`` cursor + offset.
 
@@ -275,27 +286,41 @@ def recursive_search(
     Transient failures (5xx, 429, network errors) are retried with
     jittered exponential back-off; 4xx fails fast. The caller's
     ``payload`` is never mutated.
+
+    Progress is not printed. ``on_progress`` receives short status
+    strings (``"Fetched 12 scenes…"``) so the CLI can drive a spinner.
+    Page cursors are logged at DEBUG (and at INFO when ``verbose``).
     """
     # Shallow copy: per-page offset/srt are set below and must not leak
     # back to the caller's dict.
     payload = {**payload}
-    console = get_console()
 
     _post = session.post if session else requests.post
     max_retries = 3
     base_delay = 1.0
 
+    def _report(message: str) -> None:
+        if on_progress is not None:
+            on_progress(message)
+
+    def _note(page_num: int, cur_offset: int, cur_srt: str | None) -> None:
+        logger.debug(
+            "fetching page %s: offset=%s srt=%s", page_num, cur_offset, cur_srt
+        )
+        if verbose:
+            logger.info(
+                "fetching page %s: offset=%s srt=%s", page_num, cur_offset, cur_srt
+            )
+
     def _fetch_page(
-        page_num: int, cur_offset: int, cur_srt: str | None, spinner: Any = None
+        page_num: int, cur_offset: int, cur_srt: str | None
     ) -> tuple[dict, int]:
         """Single POST with retry. Returns (parsed JSON, page_size)."""
         page_payload = {**payload, "offset": str(cur_offset)}
         if cur_srt:
             page_payload["srt"] = cur_srt
 
-        if verbose:
-            console.print(f"\n--- Fetching page {page_num} ---")
-            console.print(f"  offset={cur_offset}, srt={cur_srt}")
+        _note(page_num, cur_offset, cur_srt)
 
         for attempt in range(1, max_retries + 1):
             try:
@@ -303,122 +328,110 @@ def recursive_search(
                 # 4xx → fail fast; 5xx / 429 → retry
                 if resp.status_code >= 500 or resp.status_code == 429:
                     delay = base_delay * (2 ** (attempt - 1)) + random.random() * 0.5
-                    if verbose:
-                        console.print(
-                            f"  Server error {resp.status_code}, retry {attempt}/{max_retries} in {delay:.1f}s"
-                        )
-                    if spinner:
-                        spinner.update(
-                            Spinner(
-                                "dots", f"Retrying… (attempt {attempt}/{max_retries})"
-                            )
-                        )
+                    logger.debug(
+                        "server error %s, retry %s/%s in %.1fs",
+                        resp.status_code,
+                        attempt,
+                        max_retries,
+                        delay,
+                    )
+                    _report(f"Retrying… (attempt {attempt}/{max_retries})")
                     time.sleep(delay)
                     continue
                 resp.raise_for_status()
                 data = resp.json()
                 results = data.get("Results", [])
                 page_size = len(results)
-                if verbose:
-                    console.print(f"  Results returned: {page_size}")
+                logger.debug("page %s returned %s", page_num, page_size)
                 return data, page_size
             except requests.RequestException as exc:
                 if attempt == max_retries:
                     raise
                 delay = base_delay * (2 ** (attempt - 1)) + random.random() * 0.5
-                if verbose:
-                    console.print(
-                        f"  Network error: {exc}, retry {attempt}/{max_retries} in {delay:.1f}s"
-                    )
-                if spinner:
-                    spinner.update(
-                        Spinner("dots", f"Retrying… (attempt {attempt}/{max_retries})")
-                    )
+                logger.debug(
+                    "network error: %s, retry %s/%s in %.1fs",
+                    exc,
+                    attempt,
+                    max_retries,
+                    delay,
+                )
+                _report(f"Retrying… (attempt {attempt}/{max_retries})")
                 time.sleep(delay)
         raise ValueError("unreachable — all retries should have raised")
 
-    # --- page 1 ---
-    spinner = Spinner("dots", "Fetching scenes…")
-    with Live(spinner, console=console, refresh_per_second=12) as live:
-        data, page_size = _fetch_page(1, 0, None, live)
+    _report("Fetching scenes…")
+    data, page_size = _fetch_page(1, 0, None)
+    results = data.get("Results", [])
+
+    if not results:
+        _report("Found 0 scenes.")
+        return []
+
+    all_results: list = []
+    seen_ids: set[str] = set()
+    for r in results:
+        sid = r.get("ID") or r.get("sceneId") or r.get("id")
+        if sid and sid not in seen_ids:
+            seen_ids.add(sid)
+            all_results.append(r)
+
+    srt_cursor = results[0].get("srt") if results else None
+    _report(f"Fetched {len(all_results)} scenes…")
+    logger.debug("pagination cursor (srt): %s", srt_cursor)
+
+    if not srt_cursor:
+        _report(f"Found {len(all_results)} scenes.")
+        return all_results
+
+    # Derive the actual page size from page 1's result count.
+    # If page 1 returns fewer than 500, that IS the page size —
+    # jumping to offset=500 would skip past all available data.
+    offset = page_size
+
+    page = 2
+    while True:
+        data, page_size = _fetch_page(page, offset, srt_cursor)
         results = data.get("Results", [])
 
         if not results:
-            return []
+            logger.debug("last page reached (empty Results), stopping")
+            break
 
-        all_results: list = []
-        seen_ids: set[str] = set()
+        # Deduplicate by scene-level "ID" (primary key), with
+        # "sceneId"/"id" as fallbacks — prevents counting the
+        # same scene multiple times when it has multiple products.
+        new_count = 0
         for r in results:
             sid = r.get("ID") or r.get("sceneId") or r.get("id")
-            if sid and sid not in seen_ids:
-                seen_ids.add(sid)
-                all_results.append(r)
+            if sid and sid in seen_ids:
+                continue
+            seen_ids.add(sid)
+            all_results.append(r)
+            new_count += 1
 
-        srt_cursor = results[0].get("srt") if results else None
-        live.update(Spinner("dots", f"Fetched {len(all_results)} scenes…"))
-        if verbose:
-            console.print(f"  Pagination cursor (srt): {srt_cursor}")
+        _report(f"Fetched {len(all_results)} scenes…")
+        logger.debug(
+            "page %s: %s returned, %s new (total %s)",
+            page,
+            len(results),
+            new_count,
+            len(all_results),
+        )
 
-        if not srt_cursor:
-            console.print(f"Fetched {len(all_results)} scenes")
-            return all_results
+        if max_results and len(all_results) >= max_results:
+            logger.debug("reached max_results (%s), stopping", max_results)
+            break
 
-        # Derive the actual page size from page 1's result count.
-        # If page 1 returns fewer than 500, that IS the page size —
-        # jumping to offset=500 would skip past all available data.
-        offset = page_size
+        offset += len(results)
+        page += 1
 
-        # --- subsequent pages ---
-        page = 2
-        while True:
-            data, page_size = _fetch_page(page, offset, srt_cursor, live)
-            results = data.get("Results", [])
+        if max_pages and page > max_pages:
+            logger.debug("reached max_pages limit (%s), stopping", max_pages)
+            break
 
-            if not results:
-                if verbose:
-                    console.print("  Last page reached (empty Results), stopping.")
-                break
+        time.sleep(0.5 + random.random() * 0.3)  # jittered sleep
 
-            # Deduplicate by scene-level "ID" (primary key), with
-            # "sceneId"/"id" as fallbacks — prevents counting the
-            # same scene multiple times when it has multiple products.
-            new_count = 0
-            for r in results:
-                sid = r.get("ID") or r.get("sceneId") or r.get("id")
-                if sid and sid in seen_ids:
-                    continue
-                seen_ids.add(sid)
-                all_results.append(r)
-                new_count += 1
-
-            live.update(Spinner("dots", f"Fetched {len(all_results)} scenes…"))
-
-            if verbose:
-                console.print(
-                    f"  Page {page}: {len(results)} returned, {new_count} new"
-                )
-                if max_results:
-                    console.print(
-                        f"  Running total: {len(all_results)} (max_results={max_results})"
-                    )
-
-            if max_results and len(all_results) >= max_results:
-                if verbose:
-                    console.print(f"  Reached max_results ({max_results}), stopping.")
-                break
-
-            offset += len(results)
-            page += 1
-
-            if max_pages and page > max_pages:
-                if verbose:
-                    console.print(f"  Reached max_pages limit ({max_pages}), stopping.")
-                break
-
-            time.sleep(0.5 + random.random() * 0.3)  # jittered sleep
-
-        live.update(Spinner("dots", f"Found {len(all_results)} scenes."))
-
+    _report(f"Found {len(all_results)} scenes.")
     return all_results
 
 

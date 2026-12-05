@@ -1,9 +1,10 @@
 """Query CLI subcommands."""
 
 import sys
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import typer
 
@@ -45,7 +46,7 @@ from bhoonidhi_downloader.core.search.availability import (
 )
 from bhoonidhi_downloader.core.search.render import render_search_results
 from bhoonidhi_downloader.exceptions import BhoonidhiError, BhoonidhiNotFoundError
-from bhoonidhi_downloader.logger import get_console
+from bhoonidhi_downloader.logger import bind_live, get_console
 from bhoonidhi_downloader.schemas.selection import parse_sat_tokens
 
 query_app = typer.Typer(
@@ -62,6 +63,30 @@ query_app = typer.Typer(
 )
 
 console = get_console()
+
+_T = TypeVar("_T")
+
+
+def _run_search(call: Callable[[Callable[[str], None]], _T]) -> _T:
+    """Run a portal search with the CLI spinner.
+
+    The spinner and the log handler share one console. ``bind_live``
+    makes a warning or a debug line take its own row instead of landing
+    on the spinner's row.
+    """
+    from rich.live import Live
+    from rich.spinner import Spinner
+
+    spinner = Spinner("dots", "Fetching scenes…")
+    with (
+        Live(spinner, console=console, refresh_per_second=12, transient=True) as live,
+        bind_live(live),
+    ):
+
+        def on_progress(message: str) -> None:
+            live.update(Spinner("dots", message))
+
+        return call(on_progress)
 
 
 @query_app.command("create")
@@ -173,22 +198,27 @@ def create(
     interactive = False if plain else None
     try:
         selections = parse_sat_tokens(satellite, sensor=sensor, product=product)
-        query = run_query_create(
-            start_date=start_date,
-            end_date=end_date,
-            selections=selections,
-            minx=minx,
-            maxx=maxx,
-            miny=miny,
-            maxy=maxy,
-            lat=lat,
-            lon=lon,
-            radius_km=radius_km,
-            name=name,
-            description=description,
-            save=not no_save,
-            slug=slug,
-        )
+
+        def _create(on_progress: Callable[[str], None]):
+            return run_query_create(
+                start_date=start_date,
+                end_date=end_date,
+                selections=selections,
+                minx=minx,
+                maxx=maxx,
+                miny=miny,
+                maxy=maxy,
+                lat=lat,
+                lon=lon,
+                radius_km=radius_km,
+                name=name,
+                description=description,
+                save=not no_save,
+                slug=slug,
+                on_progress=on_progress,
+            )
+
+        query = _run_search(_create)
     except BhoonidhiError as e:
         console.print(f"[bold red]Search failed:[/] {e}")
         raise typer.Exit(code=1) from e
@@ -351,7 +381,9 @@ def refresh(slug: str = typer.Argument(..., help="Query slug")) -> None:
       bhd query refresh velvet-wren
     """
     try:
-        query, added = run_query_refresh(slug)
+        query, added = _run_search(
+            lambda on_progress: run_query_refresh(slug, on_progress=on_progress)
+        )
     except BhoonidhiNotFoundError as e:
         render_query_not_found(console, slug)
         raise typer.Exit(code=1) from e

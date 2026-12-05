@@ -21,6 +21,23 @@ commands one-to-one.
 pip install bhoonidhi-downloader
 ```
 
+## Logging
+
+Importing the package is silent: no spinner, and no handler on the root
+logger. Call `configure_logging` when a script should see warnings and
+progress records. `mode` is `rich`, `plain`, or `json`.
+
+```python
+from bhoonidhi_downloader.sdk import configure_logging
+
+configure_logging(mode="plain")
+```
+
+`client.query.create(..., on_progress=print)` receives one status string per
+page (`Fetched 12 scenes…`) if you want your own progress line. The same
+environment variables the CLI reads, `BHOONIDHI_LOG_FORMAT` and
+`BHOONIDHI_LOG_LEVEL`, apply when you omit `mode` or `level`.
+
 ## Log in
 
 ```python
