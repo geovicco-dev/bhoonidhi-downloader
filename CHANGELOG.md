@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+### Added
+
+- **`bhd auth portal` opens Browse & Order already signed in.** It reads the session from `bhd auth login` and opens the portal home page in a separate Chrome, Edge, or Chromium window, with the same token the website stores after login. The login form and the survey are skipped. The window uses its own profile, so it does not replace a session in your everyday browser.
+
 ## [0.6.0]
 
 ### Added
